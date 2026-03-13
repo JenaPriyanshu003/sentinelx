@@ -92,22 +92,33 @@ function InvestigationModal({ scan, onClose }) {
           <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}><CloseIcon /></button>
         </div>
 
-        <div className="investigation-content" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div className="explanation-box" style={{ background: '#f8fafc', padding: '20px', borderRadius: '12px', border: '1px solid #e2e8f0', borderLeft: `5px solid ${scan.prediction === 'Fake' ? 'var(--danger)' : 'var(--success)'}` }}>
-            <h4 style={{ marginBottom: '10px', color: 'var(--accent-blue)', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.1em' }}>Inference Rationale</h4>
-            <p style={{ fontSize: '15px', lineHeight: '1.6', color: 'var(--text-secondary)' }}>{scan.why || "Standard biometric check completed. Neural patterns match known organic signatures."}</p>
+        <div id="investigation-report-content" className="investigation-content" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '30px', background: 'var(--panel-bg)' }}>
+          {/* Report Header (Only for Export) */}
+          <div className="report-header" style={{ borderBottom: '2px solid var(--text-primary)', paddingBottom: '15px' }}>
+            <h2 style={{ fontSize: '24px', fontWeight: 900 }}>SENTINELX FORENSIC DOSSIER</h2>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', fontSize: '12px', marginTop: '10px', color: 'var(--text-muted)' }}>
+              <span>REPORT ID: {Math.random().toString(36).substr(2, 9).toUpperCase()}</span>
+              <span style={{ textAlign: 'right' }}>DATE: {new Date().toLocaleString()}</span>
+              <span>ANALYSIS: {scan.analyzed_type.toUpperCase()}</span>
+              <span style={{ textAlign: 'right' }}>VERDICT: {scan.prediction.toUpperCase()}</span>
+            </div>
+          </div>
+
+          <div className="explanation-box" style={{ background: '#f8fafc', padding: '25px', borderRadius: '12px', border: '1px solid #e2e8f0', borderLeft: `8px solid ${scan.prediction === 'Fake' ? 'var(--danger)' : 'var(--success)'}` }}>
+            <h4 style={{ marginBottom: '12px', color: 'var(--accent-blue)', fontSize: '14px', textTransform: 'uppercase', letterSpacing: '0.15em', fontWeight: 900 }}>Inference Rationale</h4>
+            <p style={{ fontSize: '16px', lineHeight: '1.7', color: 'var(--text-secondary)', fontWeight: 500 }}>{scan.why || "Standard biometric check completed. Neural patterns match known organic signatures."}</p>
           </div>
 
           <div className="evidence-gallery">
-            <h4 style={{ marginBottom: '15px', fontSize: '12px', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Visual Evidence Highlights</h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>
+            <h4 style={{ marginBottom: '20px', fontSize: '14px', textTransform: 'uppercase', color: 'var(--text-primary)', fontWeight: 800, borderBottom: '1px solid #e2e8f0', paddingBottom: '8px' }}>Visual Evidence Highlights</h4>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '25px' }}>
               {scan.evidence && scan.evidence.length > 0 ? (
                 scan.evidence.map((slide, i) => (
-                  <div key={i} className="evidence-item" style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--glass-border)', boxShadow: 'var(--shadow-sm)', background: '#fff' }}>
-                    <img src={slide.img} alt={slide.label} style={{ width: '100%', height: 'auto', maxHeight: '300px', objectFit: 'contain', display: 'block', background: '#000' }} />
-                    <div style={{ padding: '15px', background: '#f8fafc' }}>
-                      <h5 style={{ fontSize: '12px', color: 'var(--text-primary)', marginBottom: '4px', fontWeight: 800 }}>{slide.label}</h5>
-                      <p style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: '1.4' }}>{slide.description}</p>
+                  <div key={i} className="evidence-item" style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid #cbd5e1', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', background: '#fff' }}>
+                    <img src={slide.img} alt={slide.label} style={{ width: '100%', height: 'auto', maxHeight: '350px', objectFit: 'contain', display: 'block', background: '#000' }} />
+                    <div style={{ padding: '20px', background: '#fff' }}>
+                      <h5 style={{ fontSize: '14px', color: 'var(--text-primary)', marginBottom: '8px', fontWeight: 900 }}>{slide.label}</h5>
+                      <p style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: '1.5' }}>{slide.description}</p>
                     </div>
                   </div>
                 ))
@@ -118,6 +129,21 @@ function InvestigationModal({ scan, onClose }) {
               )}
             </div>
           </div>
+
+          <div className="report-footer" style={{ marginTop: '20px', paddingTop: '15px', borderTop: '1px solid #e2e8f0', fontSize: '10px', color: 'var(--text-muted)', textAlign: 'center' }}>
+            This document is an automated biometric analysis report generated by the SentinelX Neural Engine v4.0.
+            Digital signatures and neural manifolds are used for authentication.
+            © 2026 SentinelX Systems.
+          </div>
+        </div>
+
+        <div style={{ padding: '0 20px 20px', display: 'flex', gap: '15px' }}>
+          <button className="btn-auth-filled" onClick={() => window.print()} style={{ flex: 1, padding: '15px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px' }}>
+            📥 Download Forensic Report (PDF)
+          </button>
+          <button className="btn-auth-outline" onClick={onClose} style={{ flex: 0.3, padding: '15px', borderRadius: '10px' }}>
+            Close Case
+          </button>
         </div>
       </div>
     </div>
