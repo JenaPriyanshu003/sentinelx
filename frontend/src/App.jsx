@@ -161,7 +161,7 @@ function InvestigationModal({ scan, onClose }) {
           </div>
         </div>
 
-        <div style={{ padding: '0 20px 20px', display: 'flex', gap: '15px' }}>
+        <div className="print-hide" style={{ padding: '0 20px 20px', display: 'flex', gap: '15px' }}>
           <button className="btn-auth-filled" onClick={() => window.print()} style={{ flex: 1, padding: '15px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px' }}>
             📥 Download Forensic Report (PDF)
           </button>

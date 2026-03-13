@@ -577,30 +577,30 @@ body {
 
 /* ─── Printing Dossier ───────────────────────────────────── */
 @media print {
-  body * {
-    visibility: hidden !important;
+
+  .header,
+  .hero-banner,
+  .main-layout,
+  .footer,
+  .print-hide {
+    display: none !important;
   }
 
-  #investigation-report-content,
-  #investigation-report-content * {
-    visibility: visible !important;
+  .app-container {
+    background: none !important;
+    display: block !important;
   }
 
-  #investigation-report-content {
-    position: absolute !important;
-    left: 0 !important;
-    top: 0 !important;
-    width: 100% !important;
-    background: white !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    box-shadow: none !important;
-    border: none !important;
+  .app-container::before {
+    display: none !important;
   }
 
   .drawer-backdrop {
     background: transparent !important;
     position: static !important;
+    width: auto !important;
+    height: auto !important;
+    display: block !important;
   }
 
   .investigation-panel {
@@ -614,9 +614,7 @@ body {
     padding: 0 !important;
   }
 
-  .panel-title,
-  .btn-auth-filled,
-  .btn-auth-outline {
+  .panel-title {
     display: none !important;
   }
 }
