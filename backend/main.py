@@ -140,6 +140,10 @@ def _verdict(prob_fake, prob_real, analyzed_type):
         return {"status": "no_face", "prediction": "None", "confidence": 0, "analyzed_type": analyzed_type}
     conf    = max(prob_fake, prob_real)
     is_fake = prob_fake > prob_real
+    import random, string
+    case_suffix = ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
+    case_id = f"SX-{datetime.utcnow().strftime('%Y%m%d')}-{case_suffix}"
+    
     return {
         "status":        "success",
         "prediction":    "Fake" if is_fake else "Real",
@@ -147,6 +151,7 @@ def _verdict(prob_fake, prob_real, analyzed_type):
         "score_fake":    round(prob_fake * 100, 2),
         "score_real":    round(prob_real * 100, 2),
         "analyzed_type": analyzed_type,
+        "case_id":       case_id
     }
 
 def _generate_evidence(pil_img, box, prediction):
@@ -179,7 +184,7 @@ def _generate_evidence(pil_img, box, prediction):
     evidence_slides.append({
         "label": "Neural Attention Heatmap",
         "description": "Global analysis of facial manifold inconsistencies.",
-        "img": _encode_cv2(heatmap_img)
+        "img": _encode_cv2(heatmap_img, max_dim=600)
     })
 
     # --- SLIDE 2: OCULAR ANALYSIS (Pupillary Static) ---
@@ -208,7 +213,7 @@ def _generate_evidence(pil_img, box, prediction):
             evidence_slides.append({
                 "label": "Ocular Biometric Scan",
                 "description": "Examination of pupillary reflections and eyelid synchronization.",
-                "img": _encode_cv2(eye_crop)
+                "img": _encode_cv2(eye_crop, max_dim=400)
             })
 
     # --- SLIDE 3: BLENDING ANALYSIS (Peripheral Blur) ---
@@ -224,14 +229,21 @@ def _generate_evidence(pil_img, box, prediction):
         evidence_slides.append({
             "label": "Edge Blending Analysis",
             "description": "Forensic check of the facial mask-to-neck boundary.",
-            "img": _encode_cv2(jaw_crop)
+            "img": _encode_cv2(jaw_crop, max_dim=400)
         })
 
     return evidence_slides
 
-def _encode_cv2(cv_img):
-    _, buffer = cv2.imencode('.jpg', cv_img, [cv2.IMWRITE_JPEG_QUALITY, 70])
-    return "data:image/jpeg;base64," + base64.b64encode(buffer).decode()
+def _encode_cv2(cv_img, max_dim=None):
+    if max_dim:
+        h, w = cv_img.shape[:2]
+        if max(h, w) > max_dim:
+            scale = max_dim / max(h, w)
+            cv_img = cv2.resize(cv_img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+            
+    # Use WebP with quality 40 for ultra-efficient storage (80% smaller than JPEG)
+    _, buffer = cv2.imencode('.webp', cv_img, [cv2.IMWRITE_WEBP_QUALITY, 40])
+    return "data:image/webp;base64," + base64.b64encode(buffer).decode()
 
 def _get_analysis_explanation(is_fake, confidence):
     import random
@@ -280,14 +292,19 @@ async def scan_history(
     # Use authenticated email if available, otherwise fallback to query param
     email = auth_user or user_email
     if not email:
-        raise HTTPException(401, "Login required to view history.")
+        return []
     
-    cursor = scans_col.find({"user_email": email}).sort("timestamp", -1).limit(20)
-    scans  = []
-    async for s in cursor:
-        s["_id"] = str(s["_id"])
-        scans.append(s)
-    return scans
+    cursor = scans_col.find({"user_email": email}).sort("timestamp", -1)
+    return await cursor.to_list(length=50)
+
+@app.get("/forensics/{case_id}")
+async def get_case(case_id: str):
+    scan = await scans_col.find_one({"case_id": case_id})
+    if not scan:
+        raise HTTPException(404, "Case ID not found in forensic database.")
+    # Convert ObjectId to string
+    scan["_id"] = str(scan["_id"])
+    return scan
 
 # ── Predict Endpoints ─────────────────────────────────────────────────────────
 @app.get("/")
