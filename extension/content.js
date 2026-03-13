@@ -48,6 +48,8 @@ if (typeof window.sentinelxInjected === 'undefined') {
         closeBtn.addEventListener('click', () => {
             stopCapture();
             widget.remove();
+            // Clear global state so it doesn't re-appear on next page load
+            chrome.storage.local.set({ isScanningGlobal: false });
         });
     }
 
@@ -65,7 +67,7 @@ if (typeof window.sentinelxInjected === 'undefined') {
             statusText.innerText = 'Initializing...';
             statusText.className = 'scanning';
         } else if (status === 'SCANNING') {
-            statusText.innerText = 'Live Scanning...';
+            statusText.innerText = label || 'Live Scanning...';
             statusText.className = 'scanning';
             confidenceBarContainer.style.display = 'block';
             confidenceFill.style.width = '0%';
@@ -400,14 +402,49 @@ if (typeof window.sentinelxInjected === 'undefined') {
         }
     }
 
-    // Run initial check
-    setTimeout(checkForVideos, 1000);
+    // Run initial check and handle persistent state
+    chrome.storage.local.get(['isScanningGlobal'], (result) => {
+        if (result.isScanningGlobal) {
+            console.log("[SentinelX] Global scan enabled. Initializing UI...");
+            injectWidget();
+            updateUI('SCANNING', 'Searching for Feed...'); // Show immediately
+            checkForVideos();
+
+            // Start a recurring check in case videos load late (like YouTube)
+            const startupCheck = setInterval(() => {
+                if (isScanning) {
+                    clearInterval(startupCheck);
+                } else {
+                    checkForVideos();
+                }
+            }, 1000);
+            setTimeout(() => clearInterval(startupCheck), 10000); // Stop checking after 10s
+        }
+    });
 
     // Watch for dynamically added videos (like YouTube navigation or Twitter feed scrolling)
     const observer = new MutationObserver(() => {
-        if (!isScanning) checkForVideos();
+        if (!isScanning) {
+            chrome.storage.local.get(['isScanningGlobal'], (result) => {
+                if (result.isScanningGlobal) checkForVideos();
+            });
+        }
     });
     observer.observe(document.body, { childList: true, subtree: true });
+
+    // Listen for storage changes from OTHER tabs or the popup
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && changes.isScanningGlobal) {
+            const isEnabled = changes.isScanningGlobal.newValue;
+            if (isEnabled) {
+                if (!document.getElementById('sentinelx-widget-container')) injectWidget();
+                checkForVideos();
+            } else {
+                stopCapture();
+                if (widget) widget.remove();
+            }
+        }
+    });
 
 
     // --- LISTEN FOR MANUAL MESSAGES FROM POPUP ---
