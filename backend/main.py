@@ -305,19 +305,22 @@ async def predict_image(
     pf, pr, box = _infer(img)
     result = _verdict(pf, pr, "image")
     
+    # Always generate forensic data for the immediate response
+    evidence = _generate_evidence(img, box, result["prediction"])
+    why = _get_analysis_explanation(result["prediction"] == "Fake", result["confidence"])
+    result["evidence"] = evidence
+    result["why"] = why
+
     if user_email:
-        # Generate targeted evidence slides
-        evidence = _generate_evidence(img, box, result["prediction"])
-        why = _get_analysis_explanation(result["prediction"] == "Fake", result["confidence"])
+        print(f"[SentinelX] Logging scan for user: {user_email}")
         await scans_col.insert_one({
             **result, 
             "user_email": user_email, 
-            "timestamp": datetime.utcnow(),
-            "evidence": evidence,
-            "why": why
+            "timestamp": datetime.utcnow()
         })
-        result["evidence"] = evidence
-        result["why"] = why
+    else:
+        print("[SentinelX] Anonymous scan performed.")
+        
     return result
 
 @app.post("/predict/video")
@@ -336,13 +339,21 @@ async def predict_video(
     num_samples = min(15, max(1, total))
     step        = max(1, total // num_samples)
     fakes, reals = [], []
+    best_pf = -1.0
+    best_pil, best_box = None, None
+
     for i in range(num_samples):
         cap.set(cv2.CAP_PROP_POS_FRAMES, i * step)
         ok, frame = cap.read()
         if ok:
-            pil = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-            pf, pr, _ = _infer(pil)
+            pil_frame = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+            pf, pr, box = _infer(pil_frame)
             fakes.append(pf); reals.append(pr)
+            if box and pf > best_pf:
+                best_pf = pf
+                best_pil = pil_frame
+                best_box = box
+
     cap.release()
     os.unlink(tmp_path)
     if not fakes:
@@ -352,19 +363,25 @@ async def predict_video(
     avg_pr = sum(reals)/len(reals)
     result = _verdict(avg_pf, avg_pr, "video")
     
+    # Always generate forensic data for the immediate response
+    if best_pil and best_box:
+        evidence = _generate_evidence(best_pil, best_box, result["prediction"])
+    else:
+        evidence = []
+            
+    why = _get_analysis_explanation(result["prediction"] == "Fake", result["confidence"])
+    result["evidence"] = evidence
+    result["why"] = why
+
     if user_email:
-        # For video, extract targeted evidence from the last sampled frame
-        evidence = _generate_evidence(pil, box, result["prediction"])
-        why = _get_analysis_explanation(result["prediction"] == "Fake", result["confidence"])
+        print(f"[SentinelX] Logging video scan for user: {user_email}")
         await scans_col.insert_one({
             **result, 
             "user_email": user_email, 
-            "timestamp": datetime.utcnow(),
-            "evidence": evidence,
-            "why": why
+            "timestamp": datetime.utcnow()
         })
-        result["evidence"] = evidence
-        result["why"] = why
+    else:
+        print("[SentinelX] Anonymous video scan performed.")
     return result
 
 from fastapi import Request
@@ -396,20 +413,20 @@ async def predict_frame(request: Request):
         if box:
             result["face_box"] = box # [x, y, w, h]
             
+        # Generate targeted evidence slides for immediate response
+        evidence = _generate_evidence(img, box, result["prediction"])
+        why = _get_analysis_explanation(result["prediction"] == "Fake", result["confidence"])
+        result["evidence"] = evidence
+        result["why"] = why
+
         auth_user = await get_current_user(await bearer(request))
         if auth_user and result["prediction"] == "Fake" and result["confidence"] > 85:
-            # Auto-log high confidence deepfakes with targeted evidence
-            evidence = _generate_evidence(img, box, "Fake")
-            why = _get_analysis_explanation(True, result["confidence"])
+            print(f"[SentinelX] Auto-logging deepfake frame for user: {auth_user}")
             await scans_col.insert_one({
                 **result,
                 "user_email": auth_user,
-                "timestamp": datetime.utcnow(),
-                "evidence": evidence,
-                "why": why
+                "timestamp": datetime.utcnow()
             })
-            result["evidence"] = evidence
-            result["why"] = why
             
         return result
     except Exception as e:
