@@ -107,10 +107,16 @@ if (typeof window.sentinelxInjected === 'undefined') {
             // --- SMART HOOKING: Try finding a DOM video first to avoid screen-share prompt ---
             if (!targetVideoElement) {
                 const videos = Array.from(document.querySelectorAll('video'));
-                // Prioritize playing videos larger than 200px
+
+                // 1. Try to find a currently playing, visible video
                 targetVideoElement = videos.find(vid => {
-                    return !vid.paused && vid.readyState >= 2 && vid.clientWidth > 200 && vid.clientHeight > 150;
+                    return !vid.paused && vid.readyState >= 2 && (vid.videoWidth > 0 || vid.clientWidth > 100);
                 });
+
+                // 2. If nothing is playing, try ANY video that has a source (we can wait for it to play)
+                if (!targetVideoElement) {
+                    targetVideoElement = videos.find(vid => vid.src || vid.querySelector('source'));
+                }
             }
 
             isScanning = true;
@@ -121,26 +127,14 @@ if (typeof window.sentinelxInjected === 'undefined') {
                 setupProcessor(autoVideoElement, false);
                 updateUI('SCANNING');
             } else {
-                console.log("[SentinelX] No suitable video found on page. Falling back to Screen Share.");
-                // MANUAL-MODE: Browser screen-share fallback
-                stream = await navigator.mediaDevices.getDisplayMedia({
-                    video: { displaySurface: "browser", frameRate: { ideal: 5, max: 10 } },
-                    audio: false
-                });
-
-                const hiddenVideo = document.createElement('video');
-                hiddenVideo.srcObject = stream;
-                hiddenVideo.play();
-                setupProcessor(hiddenVideo, true);
-
-                // Handle stream manual stop by user from the native Chrome UI
-                stream.getVideoTracks()[0].addEventListener('ended', stopCapture);
-                updateUI('SCANNING');
+                console.log("[SentinelX] No suitable video found on page. Staying in standby.");
+                isScanning = false;
+                updateUI('SCANNING', 'Searching for Feed...');
             }
         } catch (err) {
             console.error("Capture Error:", err);
             isScanning = false;
-            updateUI('READY'); // Reset if user cancels prompt
+            updateUI('READY');
         }
     }
 
@@ -391,8 +385,8 @@ if (typeof window.sentinelxInjected === 'undefined') {
         if (isScanning) return; // Already scanning
         const videos = document.querySelectorAll('video');
         for (let vid of videos) {
-            // Fix 2: Only hook videos larger than 300x200 (ignore tiny participant tiles)
-            if (!vid.paused && vid.readyState >= 2 && vid.clientWidth > 300 && vid.clientHeight > 200) {
+            // Updated: Capture smaller videos (like YouTube search previews)
+            if (!vid.paused && vid.readyState >= 2 && vid.clientWidth > 100 && vid.clientHeight > 100) {
                 console.log("[SentinelX] Auto-detected playing video. Deploying Shield...");
                 injectWidget();
                 startCapture(vid);
@@ -403,8 +397,8 @@ if (typeof window.sentinelxInjected === 'undefined') {
             if (!vid.hasAttribute('data-sentinelx-hooked')) {
                 vid.setAttribute('data-sentinelx-hooked', 'true');
                 vid.addEventListener('playing', () => {
-                    // Fix 1 & 2: Re-check blocklist and size on play event too
-                    if (!isScanning && !isBlocklisted && vid.clientWidth > 300 && vid.clientHeight > 200) {
+                    // Fix: Re-check on play event for smaller videos too
+                    if (!isScanning && !isBlocklisted && vid.clientWidth > 100 && vid.clientHeight > 100) {
                         console.log("[SentinelX] Video play event detected. Deploying Shield...");
                         injectWidget();
                         startCapture(vid);
