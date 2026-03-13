@@ -14,6 +14,7 @@ if (typeof window.sentinelxInjected === 'undefined') {
     let isScanning = false;
     let autoVideoElement = null; // Track natively hooked video tag
     let isScanningGlobalLocal = false; // Local mirror of global storage state
+    let isScreenScanGlobalLocal = false; // Local mirror of global screen state
 
     // UI Elements
     let widget, statusText, confidenceBarContainer, confidenceFill;
@@ -99,13 +100,13 @@ if (typeof window.sentinelxInjected === 'undefined') {
     }
 
     // Start Capture (Manual via popup OR Auto via Video tag)
-    async function startCapture(targetVideoElement = null) {
+    async function startCapture(targetVideoElement = null, isForcedScreenShare = false) {
         if (isScanning) return;
         try {
             updateUI('INIT');
 
             // --- SMART HOOKING: Try finding a DOM video first to avoid screen-share prompt ---
-            if (!targetVideoElement) {
+            if (!targetVideoElement && !isForcedScreenShare) {
                 const videos = Array.from(document.querySelectorAll('video'));
 
                 // 1. Try to find a currently playing, visible video
@@ -121,15 +122,32 @@ if (typeof window.sentinelxInjected === 'undefined') {
 
             isScanning = true;
 
-            if (targetVideoElement) {
+            if (targetVideoElement && !isForcedScreenShare) {
                 console.log("[SentinelX] Silent Hook active (Direct DOM Capture).");
                 autoVideoElement = targetVideoElement;
                 setupProcessor(autoVideoElement, false);
                 updateUI('SCANNING');
             } else {
-                console.log("[SentinelX] No suitable video found on page. Staying in standby.");
-                isScanning = false;
-                updateUI('SCANNING', 'Searching for Feed...');
+                if (isForcedScreenShare) {
+                    console.log("[SentinelX] Full Screen Mode active.");
+                } else {
+                    console.log("[SentinelX] No suitable video found on page. Falling back to Screen Share.");
+                }
+
+                // MANUAL-MODE: Browser screen-share fallback
+                stream = await navigator.mediaDevices.getDisplayMedia({
+                    video: { displaySurface: "browser", frameRate: { ideal: 5, max: 10 } },
+                    audio: false
+                });
+
+                const hiddenVideo = document.createElement('video');
+                hiddenVideo.srcObject = stream;
+                hiddenVideo.play();
+                setupProcessor(hiddenVideo, true);
+
+                // Handle stream manual stop by user from the native Chrome UI
+                stream.getVideoTracks()[0].addEventListener('ended', stopCapture);
+                updateUI('SCANNING');
             }
         } catch (err) {
             console.error("Capture Error:", err);
@@ -410,9 +428,14 @@ if (typeof window.sentinelxInjected === 'undefined') {
 
     // --- PHASE 8: INITIALIZATION & PERSISTENCE ---
     function syncGlobalState() {
-        chrome.storage.local.get(['isScanningGlobal'], (result) => {
+        chrome.storage.local.get(['isScanningGlobal', 'isScreenScanGlobal'], (result) => {
             isScanningGlobalLocal = !!result.isScanningGlobal;
-            if (isScanningGlobalLocal) {
+            isScreenScanGlobalLocal = !!result.isScreenScanGlobal;
+
+            if (isScreenScanGlobalLocal) {
+                if (!document.getElementById('sentinelx-widget-container')) injectWidget();
+                startCapture(null, true); // Force Screen Share
+            } else if (isScanningGlobalLocal) {
                 if (!document.getElementById('sentinelx-widget-container')) {
                     console.log("[SentinelX] Waking up in active tab...");
                     injectWidget();
@@ -455,9 +478,10 @@ if (typeof window.sentinelxInjected === 'undefined') {
 
     // Listen for storage changes from OTHER tabs or the popup
     chrome.storage.onChanged.addListener((changes, area) => {
-        if (area === 'local' && changes.isScanningGlobal) {
-            isScanningGlobalLocal = !!changes.isScanningGlobal.newValue;
-            syncGlobalState();
+        if (area === 'local') {
+            if (changes.isScanningGlobal || changes.isScreenScanGlobal) {
+                syncGlobalState();
+            }
         }
     });
 
@@ -466,8 +490,12 @@ if (typeof window.sentinelxInjected === 'undefined') {
     chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         if (request.action === "START_SCAN") {
             if (!document.getElementById('sentinelx-widget-container')) injectWidget();
-            startCapture(); // Manual start via screen-share
+            startCapture(); // Manual start via silent search
             sendResponse({ status: "started" });
+        } else if (request.action === "START_SCREEN_SCAN") {
+            if (!document.getElementById('sentinelx-widget-container')) injectWidget();
+            startCapture(null, true); // Force Screen Share
+            sendResponse({ status: "started_screen" });
         } else if (request.action === "STOP_SCAN") {
             stopCapture();
             if (widget) widget.remove();
