@@ -100,13 +100,14 @@ function InvestigationModal({ scan, onClose }) {
 
           <div className="evidence-gallery">
             <h4 style={{ marginBottom: '15px', fontSize: '12px', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Visual Evidence Highlights</h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '20px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>
               {scan.evidence && scan.evidence.length > 0 ? (
-                scan.evidence.map((img, i) => (
-                  <div key={i} className="evidence-item" style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--glass-border)', boxShadow: 'var(--shadow-sm)' }}>
-                    <img src={img} alt={`Evidence ${i}`} style={{ width: '100%', height: 'auto', display: 'block' }} />
-                    <div style={{ padding: '12px', fontSize: '11px', textAlign: 'center', background: '#f8fafc', color: 'var(--text-muted)', fontWeight: 600 }}>
-                      Neural Frame Capture #{i + 1}
+                scan.evidence.map((slide, i) => (
+                  <div key={i} className="evidence-item" style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--glass-border)', boxShadow: 'var(--shadow-sm)', background: '#fff' }}>
+                    <img src={slide.img} alt={slide.label} style={{ width: '100%', height: 'auto', maxHeight: '300px', objectFit: 'contain', display: 'block', background: '#000' }} />
+                    <div style={{ padding: '15px', background: '#f8fafc' }}>
+                      <h5 style={{ fontSize: '12px', color: 'var(--text-primary)', marginBottom: '4px', fontWeight: 800 }}>{slide.label}</h5>
+                      <p style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: '1.4' }}>{slide.description}</p>
                     </div>
                   </div>
                 ))
