@@ -109,8 +109,14 @@ function App() {
   };
 
   const fetchHistory = async (email) => {
+    const saved = localStorage.getItem('sentinelx_user');
+    if (!saved) return;
+    const { token } = JSON.parse(saved);
+
     try {
-      const res = await fetch(`http://localhost:8000/history?user_email=${email}`);
+      const res = await fetch(`http://localhost:8000/history?user_email=${email}`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
       const data = await res.json();
       if (res.ok) setHistory(data);
     } catch (err) { console.error("History fetch error", err); }
