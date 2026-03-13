@@ -77,7 +77,12 @@ function AuthModal({ mode, onClose, onSwitch }) {
 
 // ── Investigation Modal ──────────────────────────────────────────────────────
 function InvestigationModal({ scan, onClose }) {
-  if (!scan) return null;
+  const maskEmail = (email) => {
+    if (!email || !email.includes('@')) return email;
+    const [name, domain] = email.split('@');
+    if (name.length <= 2) return `**@${domain}`;
+    return `${name[0]}${'*'.repeat(name.length - 2)}${name[name.length - 1]}@${domain}`;
+  };
 
   return (
     <div className="drawer-backdrop active" onClick={onClose} style={{ zIndex: 3000 }}>
@@ -113,7 +118,7 @@ function InvestigationModal({ scan, onClose }) {
               </div>
               <div style={{ display: 'flex', borderBottom: '1px solid #e2e8f0', paddingBottom: '4px' }}>
                 <span style={{ fontWeight: 800, width: '120px' }}>INVESTIGATOR:</span>
-                <span style={{ color: 'var(--text-primary)' }}>{scan.user_email || 'ANONYMOUS DETECTION'}</span>
+                <span style={{ color: 'var(--text-primary)' }}>{maskEmail(scan.user_email) || 'ANONYMOUS DETECTION'}</span>
               </div>
               <div style={{ display: 'flex', borderBottom: '1px solid #e2e8f0', paddingBottom: '4px' }}>
                 <span style={{ fontWeight: 800, width: '120px' }}>ASSET CLASS:</span>
