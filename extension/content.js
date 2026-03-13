@@ -63,7 +63,8 @@ if (typeof window.sentinelxInjected === 'undefined') {
         confidenceFill.className = '';
 
         if (status === 'READY') {
-            statusText.innerText = 'Ready to Scan';
+            statusText.innerText = label || 'Ready to Scan';
+            statusText.className = 'scanning'; // Keep visible if we need a click
             confidenceBarContainer.style.display = 'none';
         } else if (status === 'INIT') {
             statusText.innerText = 'Initializing...';
@@ -434,7 +435,14 @@ if (typeof window.sentinelxInjected === 'undefined') {
 
             if (isScreenScanGlobalLocal) {
                 if (!document.getElementById('sentinelx-widget-container')) injectWidget();
-                startCapture(null, true); // Force Screen Share
+                if (!isScanning) {
+                    updateUI('READY', 'Click to Start Full Screen');
+                    // Add a one-time click listener to trigger the prompt legally
+                    statusText.onclick = () => {
+                        startCapture(null, true);
+                        statusText.onclick = null;
+                    };
+                }
             } else if (isScanningGlobalLocal) {
                 if (!document.getElementById('sentinelx-widget-container')) {
                     console.log("[SentinelX] Waking up in active tab...");
