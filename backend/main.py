@@ -126,15 +126,20 @@ def _crop_face(pil_img):
 
 def _infer(pil_img):
     face, box = _crop_face(pil_img)
+    if box is None:
+        return 0.0, 0.0, None
     tensor = transform(face).unsqueeze(0).to(device)
     with torch.no_grad():
         probs = torch.nn.functional.softmax(model(tensor), dim=1)[0]
     return probs[0].item(), probs[1].item(), box
 
 def _verdict(prob_fake, prob_real, analyzed_type):
+    if prob_fake == 0 and prob_real == 0:
+        return {"status": "no_face", "prediction": "None", "confidence": 0, "analyzed_type": analyzed_type}
     conf    = max(prob_fake, prob_real)
     is_fake = prob_fake > prob_real
     return {
+        "status":        "success",
         "prediction":    "Fake" if is_fake else "Real",
         "confidence":    round(conf * 100, 2),
         "score_fake":    round(prob_fake * 100, 2),
@@ -167,11 +172,17 @@ async def login(body: LoginSchema):
     return {"token": token, "name": user["name"], "email": body.email}
 
 # ── Scan History ──────────────────────────────────────────────────────────────
-@app.get("/scans/history")
-async def scan_history(user_email: Optional[str] = Depends(get_current_user)):
-    if not user_email:
+@app.get("/history")
+async def scan_history(
+    user_email: Optional[str] = None,
+    auth_user: Optional[str] = Depends(get_current_user)
+):
+    # Use authenticated email if available, otherwise fallback to query param
+    email = auth_user or user_email
+    if not email:
         raise HTTPException(401, "Login required to view history.")
-    cursor = scans_col.find({"user_email": user_email}).sort("timestamp", -1).limit(20)
+    
+    cursor = scans_col.find({"user_email": email}).sort("timestamp", -1).limit(20)
     scans  = []
     async for s in cursor:
         s["_id"] = str(s["_id"])
@@ -191,7 +202,7 @@ async def predict_image(
     if not model:
         raise HTTPException(500, "Model not loaded.")
     img = Image.open(io.BytesIO(await file.read())).convert("RGB")
-    pf, pr = _infer(img)
+    pf, pr, _ = _infer(img)
     result = _verdict(pf, pr, "image")
     if user_email:
         await scans_col.insert_one({**result, "user_email": user_email, "timestamp": datetime.utcnow()})
@@ -218,7 +229,7 @@ async def predict_video(
         ok, frame = cap.read()
         if ok:
             pil = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-            pf, pr = _infer(pil)
+            pf, pr, _ = _infer(pil)
             fakes.append(pf); reals.append(pr)
     cap.release()
     os.unlink(tmp_path)
@@ -255,8 +266,8 @@ async def predict_frame(request: Request):
         img = Image.open(io.BytesIO(raw)).convert("RGB")
         pf, pr, box = _infer(img)
         result = _verdict(pf, pr, "frame")
-        result["status"] = "success"
-        result["face_box"] = box # [x, y, w, h]
+        if box:
+            result["face_box"] = box # [x, y, w, h]
         return result
     except Exception as e:
         import traceback

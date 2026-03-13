@@ -69,6 +69,10 @@ if (typeof window.sentinelxInjected === 'undefined') {
             statusText.className = 'scanning';
             confidenceBarContainer.style.display = 'block';
             confidenceFill.style.width = '0%';
+        } else if (status === 'NO_FACE') {
+            statusText.innerText = 'No Face Detected';
+            statusText.className = 'scanning';
+            confidenceBarContainer.style.display = 'none';
         } else if (status === 'RESULT') {
             // label: 'Real', 'Fake', or 'Uncertain'
             const isFake = label === 'Fake';
@@ -333,11 +337,7 @@ if (typeof window.sentinelxInjected === 'undefined') {
                         }
                     } else if (result.status === 'no_face') {
                         if (videoElement) renderFaceBox(videoElement, null);
-                        if (statusText.className !== 'scanning') {
-                            statusText.innerText = "Scanning Feed...";
-                            statusText.className = "scanning";
-                            confidenceFill.style.width = '0%';
-                        }
+                        updateUI('NO_FACE');
                     }
                 });
         } catch (error) {
