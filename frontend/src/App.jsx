@@ -75,6 +75,54 @@ function AuthModal({ mode, onClose, onSwitch }) {
   );
 }
 
+// ── Investigation Modal ──────────────────────────────────────────────────────
+function InvestigationModal({ scan, onClose }) {
+  if (!scan) return null;
+
+  return (
+    <div className="drawer-backdrop active" onClick={onClose} style={{ zIndex: 3000 }}>
+      <div className="panel investigation-panel" onClick={e => e.stopPropagation()} style={{
+        position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
+        maxWidth: '800px', width: '95%', maxHeight: '90vh', overflowY: 'auto',
+        background: 'var(--panel-bg)', color: 'var(--text-primary)', boxShadow: 'var(--shadow-lg)',
+        border: '1px solid var(--glass-border)'
+      }}>
+        <div className="panel-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>Neural Forensics: {scan.prediction} Analysis</span>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}><CloseIcon /></button>
+        </div>
+
+        <div className="investigation-content" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          <div className="explanation-box" style={{ background: '#f8fafc', padding: '20px', borderRadius: '12px', border: '1px solid #e2e8f0', borderLeft: `5px solid ${scan.prediction === 'Fake' ? 'var(--danger)' : 'var(--success)'}` }}>
+            <h4 style={{ marginBottom: '10px', color: 'var(--accent-blue)', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.1em' }}>Inference Rationale</h4>
+            <p style={{ fontSize: '15px', lineHeight: '1.6', color: 'var(--text-secondary)' }}>{scan.why || "Standard biometric check completed. Neural patterns match known organic signatures."}</p>
+          </div>
+
+          <div className="evidence-gallery">
+            <h4 style={{ marginBottom: '15px', fontSize: '12px', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Visual Evidence Highlights</h4>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '20px' }}>
+              {scan.evidence && scan.evidence.length > 0 ? (
+                scan.evidence.map((img, i) => (
+                  <div key={i} className="evidence-item" style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--glass-border)', boxShadow: 'var(--shadow-sm)' }}>
+                    <img src={img} alt={`Evidence ${i}`} style={{ width: '100%', height: 'auto', display: 'block' }} />
+                    <div style={{ padding: '12px', fontSize: '11px', textAlign: 'center', background: '#f8fafc', color: 'var(--text-muted)', fontWeight: 600 }}>
+                      Neural Frame Capture #{i + 1}
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div style={{ textAlign: 'center', padding: '60px', background: '#f8fafc', borderRadius: '12px', border: '1px dashed #cbd5e1', gridColumn: '1 / -1' }}>
+                  <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>No high-resolution evidence frames were captured for this specific scan profile.</p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Main App ─────────────────────────────────────────────────────────────────
 function App() {
   const [file, setFile] = useState(null);
@@ -88,6 +136,7 @@ function App() {
   const [authModal, setAuthModal] = useState(null); // 'login' or 'register'
   const [history, setHistory] = useState([]);
   const [showActivity, setShowActivity] = useState(false);
+  const [investigatingScan, setInvestigatingScan] = useState(null);
 
   const fileInputRef = useRef(null);
 
@@ -188,12 +237,10 @@ function App() {
 
   return (
     <div className="app-container">
-      {/* ── Auth Modal ── */}
-      {authModal && (
-        <AuthModal
-          mode={authModal}
-          onClose={() => setAuthModal(null)}
-          onSwitch={() => setAuthModal(authModal === 'login' ? 'register' : 'login')}
+      {investigatingScan && (
+        <InvestigationModal
+          scan={investigatingScan}
+          onClose={() => setInvestigatingScan(null)}
         />
       )}
 
@@ -385,6 +432,10 @@ function App() {
                 <div className="meta-item"><div className="meta-key" style={{ fontSize: '10px', color: 'var(--text-muted)' }}>Analyzed</div><div className="meta-val" style={{ fontWeight: 700 }}>{result.analyzed_type}</div></div>
                 <div className="meta-item"><div className="meta-key" style={{ fontSize: '10px', color: 'var(--text-muted)' }}>Confidence</div><div className="meta-val" style={{ fontWeight: 700 }}>{result.confidence}%</div></div>
               </div>
+
+              <button className="btn-auth-filled" style={{ width: '100%', marginTop: '1.5rem', background: isFake ? 'var(--danger)' : 'var(--success)' }} onClick={() => setInvestigatingScan(result)}>
+                🔍 Investigate Findings
+              </button>
             </div>
           )}
         </section>
@@ -411,6 +462,9 @@ function App() {
                   <div className="item-score" style={{ marginLeft: 'auto', fontWeight: 800, color: item.prediction === 'Fake' ? 'var(--danger)' : 'var(--success)' }}>
                     {item.confidence.toFixed(1)}%
                   </div>
+                  <button className="btn-auth-outline" style={{ fontSize: '10px', marginLeft: '12px', padding: '4px 8px' }} onClick={() => setInvestigatingScan(item)}>
+                    Investigate
+                  </button>
                 </div>
               ))
             )}
