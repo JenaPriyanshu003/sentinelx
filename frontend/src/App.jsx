@@ -44,7 +44,12 @@ function AuthModal({ mode, onClose, onSwitch }) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Auth failed');
+      
       localStorage.setItem('sentinelx_user', JSON.stringify({ name: data.name, email: data.email, token: data.token }));
+      if (window.chrome && chrome.storage) {
+        chrome.storage.local.set({ sentinelx_user_email: data.email });
+      }
+      
       window.location.reload();
     } catch (err) {
       setError(err.message);
@@ -332,6 +337,14 @@ function App() {
 
   return (
     <div className="app-container">
+      {authModal && (
+        <AuthModal
+          mode={authModal}
+          onClose={() => setAuthModal(null)}
+          onSwitch={() => setAuthModal(authModal === 'login' ? 'register' : 'login')}
+        />
+      )}
+      
       {investigatingScan && (
         <InvestigationModal
           scan={investigatingScan}

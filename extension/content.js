@@ -115,9 +115,9 @@ if (typeof window.sentinelxInjected === 'undefined') {
                     return !vid.paused && vid.readyState >= 2 && (vid.videoWidth > 0 || vid.clientWidth > 100);
                 });
 
-                // 2. If nothing is playing, try ANY video that has a source (we can wait for it to play)
-                if (!targetVideoElement) {
-                    targetVideoElement = videos.find(vid => vid.src || vid.querySelector('source'));
+                // 2. If nothing is playing, try ANY video tag on the page
+                if (!targetVideoElement && videos.length > 0) {
+                    targetVideoElement = videos[0];
                 }
             }
 
@@ -508,6 +508,26 @@ if (typeof window.sentinelxInjected === 'undefined') {
             if (!document.getElementById('sentinelx-widget-container')) injectWidget();
             startCapture(null, true); // Force Screen Share
             sendResponse({ status: "started_screen" });
+        } else if (request.action === "CAPTURE_FOR_DASHBOARD") {
+            const videos = Array.from(document.querySelectorAll('video'));
+            let targetVideo = videos.find(vid => !vid.paused && vid.readyState >= 2) || (videos.length > 0 ? videos[0] : null);
+            if (targetVideo) {
+                try {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = targetVideo.videoWidth || targetVideo.clientWidth;
+                    canvas.height = targetVideo.videoHeight || targetVideo.clientHeight;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(targetVideo, 0, 0, canvas.width, canvas.height);
+                    const frameBase64 = canvas.toDataURL('image/jpeg', 0.8);
+                    
+                    if (chrome.runtime?.id) {
+                        chrome.runtime.sendMessage({ action: "GENERATE_REPORT", frame: frameBase64 });
+                    }
+                } catch(e) {
+                    console.error("[SentinelX] Canvas extraction blocked by CORS. Cannot generate report.", e);
+                }
+            }
+            sendResponse({ status: "captured" });
         } else if (request.action === "STOP_SCAN") {
             stopCapture();
             if (widget) widget.remove();
