@@ -4,9 +4,84 @@
 
 chrome.runtime.onInstalled.addListener(() => {
     console.log("SentinelX Extension Installed Successfully.");
+    
+    // Create Context Menu for OSINT Click-to-Scan
+    chrome.contextMenus.create({
+        id: "scan_media",
+        title: "Forensic Scan via SentinelX",
+        contexts: ["all"]
+    });
 });
 
 const API_ENDPOINT = "http://127.0.0.1:8000/predict/frame";
+const API_BASE = "http://127.0.0.1:8000";
+
+// Handle OSINT right-click scans
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+    if (info.menuItemId === "scan_media") {
+        const mediaUrl = info.srcUrl;
+        
+        // Show visual feedback on the extension icon
+        chrome.action.setBadgeText({text: "SCAN"});
+        chrome.action.setBadgeBackgroundColor({color: "#3b82f6"}); // Blue
+
+        // Step 1: Instagram/TikTok anti-download overlay fallback!
+        // If there's no explicit media URL, just trigger the Live Scanner on the active page
+        if (!mediaUrl) {
+            chrome.tabs.sendMessage(tab.id, { action: "START_SCAN" }, (res) => {
+                // Return badge to normal
+                setTimeout(() => chrome.action.setBadgeText({text: ""}), 1500);
+            });
+            return;
+        }
+
+        const isVideo = info.mediaType === "video" || mediaUrl.match(/\.(mp4|webm|mkv|mov)$/i);
+
+        try {
+            // First download the media file as blob
+            const res = await fetch(mediaUrl);
+            if (!res.ok) throw new Error("Could not download media");
+            const blob = await res.blob();
+            
+            // Send it directly to our FastAPI backed
+            const formData = new FormData();
+            formData.append('file', blob, isVideo ? 'media.mp4' : 'media.jpg');
+            
+            // Try to add user_email if authenticated
+            try {
+                const storageParams = await chrome.storage.local.get(['sentinelx_user_email']);
+                if (storageParams.sentinelx_user_email) formData.append('user_email', storageParams.sentinelx_user_email);
+            } catch (e) {}
+
+            const endpoint = isVideo ? `${API_BASE}/predict/video` : `${API_BASE}/predict/image`;
+            
+            const uploadRes = await fetch(endpoint, {
+                method: 'POST',
+                body: formData
+            });
+            const data = await uploadRes.json();
+            
+            if (data.case_id) {
+                // Done loading
+                chrome.action.setBadgeText({text: "DONE"});
+                chrome.action.setBadgeBackgroundColor({color: "#10b981"}); // Green
+                
+                // Open new tab in SentinelX Dashboard via deep link
+                const dashboardUrl = chrome.runtime.getURL(`dashboard/index.html?case=${data.case_id}`);
+                chrome.tabs.create({ url: dashboardUrl });
+                
+                setTimeout(() => chrome.action.setBadgeText({text: ""}), 3000);
+            } else {
+                throw new Error("No Case ID returned - " + data.detail);
+            }
+        } catch (error) {
+            console.error("OSINT Scan error:", error);
+            chrome.action.setBadgeText({text: "ERR"});
+            chrome.action.setBadgeBackgroundColor({color: "#ef4444"}); // Red
+            setTimeout(() => chrome.action.setBadgeText({text: ""}), 3000);
+        }
+    }
+});
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.action === "ANALYZE_FRAME") {

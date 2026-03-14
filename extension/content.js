@@ -497,9 +497,13 @@ if (typeof window.sentinelxInjected === 'undefined') {
     // --- LISTEN FOR MANUAL MESSAGES FROM POPUP ---
     chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         if (request.action === "START_SCAN") {
-            if (!document.getElementById('sentinelx-widget-container')) injectWidget();
-            startCapture(); // Manual start via silent search
-            sendResponse({ status: "started" });
+            chrome.storage.local.set({ isScanningGlobal: true }, () => {
+                isScanningGlobalLocal = true;
+                if (!document.getElementById('sentinelx-widget-container')) injectWidget();
+                startCapture(); // Manual start via silent search
+                sendResponse({ status: "started" });
+            });
+            return true;
         } else if (request.action === "START_SCREEN_SCAN") {
             if (!document.getElementById('sentinelx-widget-container')) injectWidget();
             startCapture(null, true); // Force Screen Share

@@ -202,7 +202,31 @@ function App() {
       setUser(u);
       fetchHistory(u.email);
     }
+
+    // OSINT Deep Link Parsing
+    const urlParams = new URLSearchParams(window.location.search);
+    const caseId = urlParams.get('case');
+    if (caseId) {
+      setView('forensics');
+      setCaseSearchId(caseId);
+      fetchDeepLinkCase(caseId);
+    }
   }, []);
+
+  const fetchDeepLinkCase = async (id) => {
+    setIsSearching(true);
+    setError(null);
+    try {
+      const res = await fetch(`http://localhost:8000/forensics/${id}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Case not found');
+      setInvestigatingScan(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsSearching(false);
+    }
+  };
 
   const handleLogout = () => {
     localStorage.removeItem('sentinelx_user');
