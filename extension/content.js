@@ -10,6 +10,8 @@ if (typeof window.sentinelxInjected === 'undefined') {
     let intervalId = null;
     let isScanning = false;
     let autoVideoElement = null; // Track natively hooked video tag
+    let isScanningGlobalLocal = false; // Local mirror of global storage state
+    let isScreenScanGlobalLocal = false; // Local mirror of global screen state
 
     // UI Elements
     let widget, statusText, confidenceBarContainer, confidenceFill;
@@ -45,6 +47,8 @@ if (typeof window.sentinelxInjected === 'undefined') {
         closeBtn.addEventListener('click', () => {
             stopCapture();
             widget.remove();
+            // Clear global state so it doesn't re-appear on next page load
+            chrome.storage.local.set({ isScanningGlobal: false });
         });
     }
 
@@ -56,16 +60,21 @@ if (typeof window.sentinelxInjected === 'undefined') {
         confidenceFill.className = '';
 
         if (status === 'READY') {
-            statusText.innerText = 'Ready to Scan';
+            statusText.innerText = label || 'Ready to Scan';
+            statusText.className = 'scanning'; // Keep visible if we need a click
             confidenceBarContainer.style.display = 'none';
         } else if (status === 'INIT') {
             statusText.innerText = 'Initializing...';
             statusText.className = 'scanning';
         } else if (status === 'SCANNING') {
-            statusText.innerText = 'Live Scanning...';
+            statusText.innerText = label || 'Live Scanning...';
             statusText.className = 'scanning';
             confidenceBarContainer.style.display = 'block';
             confidenceFill.style.width = '0%';
+        } else if (status === 'NO_FACE') {
+            statusText.innerText = 'No Face Detected';
+            statusText.className = 'scanning';
+            confidenceBarContainer.style.display = 'none';
         } else if (status === 'RESULT') {
             // label: 'Real', 'Fake', or 'Uncertain'
             const isFake = label === 'Fake';
@@ -89,18 +98,40 @@ if (typeof window.sentinelxInjected === 'undefined') {
     }
 
     // Start Capture (Manual via popup OR Auto via Video tag)
-    async function startCapture(targetVideoElement = null) {
+    async function startCapture(targetVideoElement = null, isForcedScreenShare = false) {
         if (isScanning) return;
         try {
             updateUI('INIT');
+
+            // --- SMART HOOKING: Try finding a DOM video first to avoid screen-share prompt ---
+            if (!targetVideoElement && !isForcedScreenShare) {
+                const videos = Array.from(document.querySelectorAll('video'));
+
+                // 1. Try to find a currently playing, visible video
+                targetVideoElement = videos.find(vid => {
+                    return !vid.paused && vid.readyState >= 2 && (vid.videoWidth > 0 || vid.clientWidth > 100);
+                });
+
+                // 2. If nothing is playing, try ANY video that has a source (we can wait for it to play)
+                if (!targetVideoElement) {
+                    targetVideoElement = videos.find(vid => vid.src || vid.querySelector('source'));
+                }
+            }
+
             isScanning = true;
 
-            if (targetVideoElement) {
-                // AUTO-MODE: We have a direct DOM video tag
+            if (targetVideoElement && !isForcedScreenShare) {
+                console.log("[SentinelX] Silent Hook active (Direct DOM Capture).");
                 autoVideoElement = targetVideoElement;
                 setupProcessor(autoVideoElement, false);
                 updateUI('SCANNING');
             } else {
+                if (isForcedScreenShare) {
+                    console.log("[SentinelX] Full Screen Mode active.");
+                } else {
+                    console.log("[SentinelX] No suitable video found on page. Falling back to Screen Share.");
+                }
+
                 // MANUAL-MODE: Browser screen-share fallback
                 stream = await navigator.mediaDevices.getDisplayMedia({
                     video: { displaySurface: "browser", frameRate: { ideal: 5, max: 10 } },
@@ -119,7 +150,7 @@ if (typeof window.sentinelxInjected === 'undefined') {
         } catch (err) {
             console.error("Capture Error:", err);
             isScanning = false;
-            updateUI('READY'); // Reset if user cancels prompt
+            updateUI('READY');
         }
     }
 
@@ -330,11 +361,7 @@ if (typeof window.sentinelxInjected === 'undefined') {
                         }
                     } else if (result.status === 'no_face') {
                         if (videoElement) renderFaceBox(videoElement, null);
-                        if (statusText.className !== 'scanning') {
-                            statusText.innerText = "Scanning Feed...";
-                            statusText.className = "scanning";
-                            confidenceFill.style.width = '0%';
-                        }
+                        updateUI('NO_FACE');
                     }
                 });
         } catch (error) {
@@ -368,15 +395,117 @@ if (typeof window.sentinelxInjected === 'undefined') {
         }
     }
 
+    // --- PHASE 7: AUTO-SCAN MUTATION OBSERVER ---
+    // Automatically detect playing <video> tags on the page and hook into them seamlessly.
+    function checkForVideos() {
+        // Fix 1: Don't auto-scan on video-call sites
+        if (isBlocklisted) {
+            console.log("[SentinelX] Video-call site detected. Auto-scan disabled. Use popup to scan manually.");
+            return;
+        }
+        if (isScanning) return; // Already scanning
+        const videos = document.querySelectorAll('video');
+        for (let vid of videos) {
+            // Updated: Capture smaller videos (like YouTube search previews)
+            if (!vid.paused && vid.readyState >= 2 && vid.clientWidth > 100 && vid.clientHeight > 100) {
+                console.log("[SentinelX] Auto-detected playing video. Deploying Shield...");
+                injectWidget();
+                startCapture(vid);
+                return; // Only hook the first major playing video
+            }
 
+            // If it's not playing yet, attach a play listener
+            if (!vid.hasAttribute('data-sentinelx-hooked')) {
+                vid.setAttribute('data-sentinelx-hooked', 'true');
+                vid.addEventListener('playing', () => {
+                    // Fix: Re-check on play event for smaller videos too
+                    if (!isScanning && !isBlocklisted && vid.clientWidth > 100 && vid.clientHeight > 100) {
+                        console.log("[SentinelX] Video play event detected. Deploying Shield...");
+                        injectWidget();
+                        startCapture(vid);
+                    }
+                });
+            }
+        }
+    }
+
+    // --- PHASE 8: INITIALIZATION & PERSISTENCE ---
+    function syncGlobalState() {
+        chrome.storage.local.get(['isScanningGlobal', 'isScreenScanGlobal'], (result) => {
+            isScanningGlobalLocal = !!result.isScanningGlobal;
+            isScreenScanGlobalLocal = !!result.isScreenScanGlobal;
+
+            if (isScreenScanGlobalLocal) {
+                if (!document.getElementById('sentinelx-widget-container')) injectWidget();
+                if (!isScanning) {
+                    updateUI('READY', 'Click to Start Full Screen');
+                    // Add a one-time click listener to trigger the prompt legally
+                    statusText.onclick = () => {
+                        startCapture(null, true);
+                        statusText.onclick = null;
+                    };
+                }
+            } else if (isScanningGlobalLocal) {
+                if (!document.getElementById('sentinelx-widget-container')) {
+                    console.log("[SentinelX] Waking up in active tab...");
+                    injectWidget();
+                    updateUI('SCANNING', 'Searching for Feed...');
+                }
+                checkForVideos();
+            } else {
+                if (isScanning) stopCapture();
+                if (widget) widget.remove();
+            }
+        });
+    }
+
+    // Run initial check
+    syncGlobalState();
+
+    // Re-check when the user switches back to this tab
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            console.log("[SentinelX] Tab focused. Refreshing detector...");
+            syncGlobalState();
+        }
+    });
+
+    // Re-check more aggressively for a few seconds
+    const startupCheck = setInterval(() => {
+        if (isScanning || !isScanningGlobalLocal) {
+            if (isScanning) clearInterval(startupCheck);
+        } else {
+            checkForVideos();
+        }
+    }, 1500);
+    setTimeout(() => clearInterval(startupCheck), 15000);
+
+    // Watch for dynamically added videos
+    const observer = new MutationObserver(() => {
+        if (!isScanning && isScanningGlobalLocal) checkForVideos();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    // Listen for storage changes from OTHER tabs or the popup
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local') {
+            if (changes.isScanningGlobal || changes.isScreenScanGlobal) {
+                syncGlobalState();
+            }
+        }
+    });
 
 
     // --- LISTEN FOR MANUAL MESSAGES FROM POPUP ---
     chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         if (request.action === "START_SCAN") {
             if (!document.getElementById('sentinelx-widget-container')) injectWidget();
-            startCapture(); // Manual start via screen-share
+            startCapture(); // Manual start via silent search
             sendResponse({ status: "started" });
+        } else if (request.action === "START_SCREEN_SCAN") {
+            if (!document.getElementById('sentinelx-widget-container')) injectWidget();
+            startCapture(null, true); // Force Screen Share
+            sendResponse({ status: "started_screen" });
         } else if (request.action === "STOP_SCAN") {
             stopCapture();
             if (widget) widget.remove();

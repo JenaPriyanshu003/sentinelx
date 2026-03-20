@@ -371,10 +371,35 @@ body {
 }
 
 .meta-item {
-  padding: 12px;
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
+  color: var(--success);
+  background: rgba(21, 128, 61, 0.05);
+  border: 1px solid rgba(21, 128, 61, 0.2);
+  border-radius: 99px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.nav-link {
+  background: none;
+  border: none;
+  font-family: 'Inter', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 8px 12px;
+  border-radius: 8px;
+  transition: all 0.2s ease;
+}
+
+.nav-link:hover {
+  color: var(--text-primary);
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.nav-link.active {
+  color: var(--accent-blue);
+  background: rgba(29, 78, 216, 0.05);
 }
 
 /* Previews */
@@ -542,5 +567,54 @@ body {
 
   .drawer-content {
     width: 100%;
+  }
+}
+
+.forensics-hub .auth-input:focus {
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 4px rgba(29, 78, 216, 0.1);
+}
+
+/* ─── Printing Dossier ───────────────────────────────────── */
+@media print {
+
+  .header,
+  .hero-banner,
+  .main-layout,
+  .footer,
+  .print-hide {
+    display: none !important;
+  }
+
+  .app-container {
+    background: none !important;
+    display: block !important;
+  }
+
+  .app-container::before {
+    display: none !important;
+  }
+
+  .drawer-backdrop {
+    background: transparent !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    display: block !important;
+  }
+
+  .investigation-panel {
+    position: static !important;
+    transform: none !important;
+    box-shadow: none !important;
+    border: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .panel-title {
+    display: none !important;
   }
 }

@@ -1,51 +1,56 @@
-// Initialize toggle state on load
-chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-    if (tabs[0] && !tabs[0].url.startsWith('chrome://')) {
-        chrome.tabs.sendMessage(tabs[0].id, { action: "GET_STATUS" }, (response) => {
-            if (!chrome.runtime.lastError && response) {
-                document.getElementById('scan-toggle').checked = response.isScanning;
+// Initialize toggle states from persistent storage
+chrome.storage.local.get(['isScanningGlobal', 'isScreenScanGlobal'], (result) => {
+    document.getElementById('scan-toggle').checked = !!result.isScanningGlobal;
+    document.getElementById('screen-scan-toggle').checked = !!result.isScreenScanGlobal;
+});
+
+// Toggle the live scanning overlay globally across the browser (Silent Hook Mode)
+document.getElementById('scan-toggle').addEventListener('change', async (e) => {
+    const isEnabled = e.target.checked;
+
+    // Save to global storage and turn off screen scan
+    chrome.storage.local.set({ isScanningGlobal: isEnabled, isScreenScanGlobal: false });
+    document.getElementById('screen-scan-toggle').checked = false;
+
+    broadcastAction(isEnabled ? "START_SCAN" : "STOP_SCAN");
+});
+
+// Toggle the Full Screen Mode (Screen Share Mode)
+document.getElementById('screen-scan-toggle').addEventListener('change', async (e) => {
+    const isEnabled = e.target.checked;
+
+    // Save to global storage and turn off silent hook
+    chrome.storage.local.set({ isScreenScanGlobal: isEnabled, isScanningGlobal: false });
+    document.getElementById('scan-toggle').checked = false;
+
+    broadcastAction(isEnabled ? "START_SCREEN_SCAN" : "STOP_SCAN");
+});
+
+async function broadcastAction(action) {
+    const tabs = await chrome.tabs.query({});
+    for (const tab of tabs) {
+        if (!tab.url || tab.url.startsWith('chrome://') || tab.url.startsWith('edge://')) continue;
+
+        chrome.tabs.sendMessage(tab.id, { action }, (response) => {
+            if (chrome.runtime.lastError && (action === "START_SCAN" || action === "START_SCREEN_SCAN")) {
+                // Not injected yet, inject if we are turning it ON
+                chrome.scripting.insertCSS({
+                    target: { tabId: tab.id },
+                    files: ["content.css"]
+                }).catch(() => { });
+
+                chrome.scripting.executeScript({
+                    target: { tabId: tab.id },
+                    files: ["content.js"]
+                }).then(() => {
+                    setTimeout(() => {
+                        chrome.tabs.sendMessage(tab.id, { action });
+                    }, 100);
+                }).catch(() => { });
             }
         });
     }
-});
-
-// Toggle the live scanning overlay on the active tab
-document.getElementById('scan-toggle').addEventListener('change', async (e) => {
-    const isEnabled = e.target.checked;
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-
-    if (!tab || tab.url.startsWith('chrome://')) {
-        // Can't inject into this tab
-        e.target.checked = false;
-        alert("SentinelX Shield cannot be injected into system pages.");
-        return;
-    }
-
-    const action = isEnabled ? "START_SCAN" : "STOP_SCAN";
-
-    // Attempt to message the content script first to toggle the UI cleanly
-    chrome.tabs.sendMessage(tab.id, { action }, (response) => {
-        // If the request fails, the content script hasn't been injected yet
-        if (chrome.runtime.lastError) {
-            console.log("Injecting SentinelX Scripts...");
-
-            chrome.scripting.insertCSS({
-                target: { tabId: tab.id },
-                files: ["content.css"]
-            });
-
-            chrome.scripting.executeScript({
-                target: { tabId: tab.id },
-                files: ["content.js"]
-            }, () => {
-                // Scripts injected, re-trigger the action but wait a moment for listener to attach
-                setTimeout(() => {
-                    chrome.tabs.sendMessage(tab.id, { action });
-                }, 100);
-            });
-        }
-    });
-});
+}
 
 // Open the bundled React dashboard as a new Chrome tab
 document.getElementById('dashboard-btn').addEventListener('click', () => {
