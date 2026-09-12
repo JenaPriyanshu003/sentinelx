@@ -160,28 +160,10 @@ if (typeof window.sentinelxInjected === 'undefined') {
      * This prevents bad-camera / low-light frames from polluting the sliding window.
      */
     function isFrameUsable(ctx, width, height) {
-        // Sample a small 64x64 region from the center for speed
-        const sw = Math.min(64, width), sh = Math.min(64, height);
-        const sx = Math.floor((width - sw) / 2);
-        const sy = Math.floor((height - sh) / 2);
-        const data = ctx.getImageData(sx, sy, sw, sh).data; // RGBA
-
-        let sum = 0, sumSq = 0;
-        const pixels = sw * sh;
-        for (let i = 0; i < data.length; i += 4) {
-            // Luminance approximation
-            const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-            sum += lum;
-            sumSq += lum * lum;
-        }
-        const mean = sum / pixels;
-        const variance = sumSq / pixels - mean * mean;
-
-        // Too dark: mean brightness below 30/255 (looser for darker rooms)
-        if (mean < 30) { console.log('[SentinelX] Frame too dark, skipping.'); return false; }
-        // Too blurry/flat: variance below 150 (looser for compressed Meet streams)
-        if (variance < 150) { console.log('[SentinelX] Frame too blurry/flat, skipping.'); return false; }
-
+        // Quality gate removed: Checking variance on a tiny 64x64 center crop caused 
+        // the extension to freeze visually if the user's plain shirt or wall was perfectly
+        // in the center. The backend's OpenCV cascade naturally catches and skips blank frames 
+        // by returning 'no_face' extremely fast anyway.
         return true;
     }
 
@@ -360,6 +342,10 @@ if (typeof window.sentinelxInjected === 'undefined') {
                             updateUI('RESULT', 'Real', avg_real);
                         }
                     } else if (result.status === 'no_face') {
+                        // Immediately clear the temporal memory so old "Fake" scores 
+                        // don't carry over when the person acts normal again.
+                        history = [];
+                        fakeStreak = 0;
                         if (videoElement) renderFaceBox(videoElement, null);
                         updateUI('NO_FACE');
                     }
@@ -398,15 +384,10 @@ if (typeof window.sentinelxInjected === 'undefined') {
     // --- PHASE 7: AUTO-SCAN MUTATION OBSERVER ---
     // Automatically detect playing <video> tags on the page and hook into them seamlessly.
     function checkForVideos() {
-        // Fix 1: Don't auto-scan on video-call sites
-        if (isBlocklisted) {
-            console.log("[SentinelX] Video-call site detected. Auto-scan disabled. Use popup to scan manually.");
-            return;
-        }
         if (isScanning) return; // Already scanning
         const videos = document.querySelectorAll('video');
         for (let vid of videos) {
-            // Updated: Capture smaller videos (like YouTube search previews)
+            // Capture active videos with valid dimensions
             if (!vid.paused && vid.readyState >= 2 && vid.clientWidth > 100 && vid.clientHeight > 100) {
                 console.log("[SentinelX] Auto-detected playing video. Deploying Shield...");
                 injectWidget();
@@ -418,8 +399,7 @@ if (typeof window.sentinelxInjected === 'undefined') {
             if (!vid.hasAttribute('data-sentinelx-hooked')) {
                 vid.setAttribute('data-sentinelx-hooked', 'true');
                 vid.addEventListener('playing', () => {
-                    // Fix: Re-check on play event for smaller videos too
-                    if (!isScanning && !isBlocklisted && vid.clientWidth > 100 && vid.clientHeight > 100) {
+                    if (!isScanning && vid.clientWidth > 100 && vid.clientHeight > 100) {
                         console.log("[SentinelX] Video play event detected. Deploying Shield...");
                         injectWidget();
                         startCapture(vid);

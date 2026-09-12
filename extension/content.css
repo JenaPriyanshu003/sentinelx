@@ -190,7 +190,7 @@
     border: 1.5px solid rgba(0, 212, 255, 0.6);
     box-shadow: 0 0 12px rgba(0, 212, 255, 0.3), inset 0 0 8px rgba(0, 212, 255, 0.2);
     border-radius: 4px;
-    transition: all 0.25s cubic-bezier(0.19, 1, 0.22, 1);
+    transition: all 0.4s ease-out;
     box-sizing: border-box;
 }
 

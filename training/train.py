@@ -36,7 +36,7 @@ MODEL_OUT  = os.path.join(_ROOT, "models",  "xception_finetuned.pth")
 FRAMES_PER_VIDEO = 8
 IMG_SIZE        = 299
 BATCH_SIZE      = 16
-TARGET_EPOCHS   = 25      # Automated Phase: 10 more epochs (16-25)
+TARGET_EPOCHS   = 10      # Advanced 10-epoch fine-tuning on multiple/masked faces
 RESUME_LR       = 5e-7    # Low LR for fine-tuning on new data
 WEIGHT_DECAY    = 1e-5
 UNFREEZE_EPOCH  = 3
@@ -119,17 +119,20 @@ def extract_faces_from_video(video_path, n_frames=FRAMES_PER_VIDEO):
 
         gray   = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         faces  = face_cascade.detectMultiScale(
-            gray, scaleFactor=1.1, minNeighbors=5, minSize=(80, 80)
+            gray, scaleFactor=1.1, minNeighbors=5, minSize=(60, 60)
         )
 
-        if len(faces):
-            x, y, w, h = faces[0]
-            pad  = int(0.1 * min(w, h))
-            x1, y1 = max(0, x - pad), max(0, y - pad)
-            x2, y2 = min(frame.shape[1], x + w + pad), min(frame.shape[0], y + h + pad)
-            crop = frame[y1:y2, x1:x2]
-            pil  = Image.fromarray(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
-            crops.append(pil)
+        if len(faces) > 0:
+            # Extract ALL faces found in the frame to learn multiple people
+            for (x, y, w, h) in faces:
+                pad_x = int(0.25 * w)
+                pad_y = int(0.25 * h)
+                x1, y1 = max(0, x - pad_x), max(0, y - pad_y)
+                x2, y2 = min(frame.shape[1], x + w + pad_x), min(frame.shape[0], y + h + pad_y)
+                crop = frame[y1:y2, x1:x2]
+                if crop.size > 0:
+                    pil  = Image.fromarray(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
+                    crops.append(pil)
         else:
             pil = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
             crops.append(pil)
@@ -209,7 +212,8 @@ def train():
         return
 
     print(f"Dataset — REAL: {len(real_videos)}, FAKE: {len(fake_videos)}")
-    all_samples = [(v, 1) for v in real_videos] + [(v, 0) for v in fake_videos]
+    # Standard deepfake benchmark mapping: 0 = Real, 1 = Fake (Matches pre-trained model)
+    all_samples = [(v, 0) for v in real_videos] + [(v, 1) for v in fake_videos]
     random.shuffle(all_samples)
 
     val_n = max(1, int(len(all_samples) * VAL_SPLIT))
@@ -242,28 +246,18 @@ def train():
     sample_w     = [class_weight[l] for l in labels]
     sampler      = WeightedRandomSampler(sample_w, len(sample_w), replacement=True)
 
-    train_loader = DataLoader(train_ds, batch_size=BATCH_SIZE, sampler=sampler, num_workers=12, pin_memory=True)
-    val_loader   = DataLoader(val_ds, batch_size=BATCH_SIZE, shuffle=False, num_workers=12)
+    # Reduced num_workers to 4 for overnight Windows stability (prevents RAM leaks / BrokenPipe)
+    train_loader = DataLoader(train_ds, batch_size=BATCH_SIZE, sampler=sampler, num_workers=4, pin_memory=True)
+    val_loader   = DataLoader(val_ds, batch_size=BATCH_SIZE, shuffle=False, num_workers=4)
 
     model, is_resumed = build_model()
     
     if is_resumed:
         unfreeze_all(model)
         
-        # Try to detect last epoch from progress file
-        start_epoch = 11
-        progress_file = os.path.join(_ROOT, "training_progress.txt")
-        if os.path.exists(progress_file):
-            with open(progress_file, "r") as f:
-                content = f.read()
-                if "Epoch" in content:
-                    try:
-                        # Format: "Epoch 21: 48% Complete"
-                        last_epoch = int(content.split("Epoch")[1].split(":")[0].strip())
-                        start_epoch = last_epoch
-                        print(f"  [RESUME] Detected last epoch: {last_epoch}. Starting from {start_epoch}.")
-                    except:
-                        pass
+        # Force start from Epoch 1 on top of existing weights for 10 new advanced epochs
+        start_epoch = 1
+        # (We ignore old progress txt because it was for the previous 21-epoch run)
         
         current_lr = RESUME_LR
     else:
@@ -276,7 +270,7 @@ def train():
     optimizer = optim.Adam(filter(lambda p: p.requires_grad, model.parameters()), lr=current_lr, weight_decay=WEIGHT_DECAY)
     
     # Slower decay for fine-tuning
-    scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, 'min', patience=2, factor=0.5, verbose=True)
+    scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, 'min', patience=2, factor=0.5)
     early_stopping = EarlyStopping(patience=PATIENCE)
 
     os.makedirs(os.path.dirname(MODEL_OUT), exist_ok=True)
@@ -354,8 +348,29 @@ def train():
         
         if e_val_loss < best_val_loss:
             best_val_loss = e_val_loss
-            torch.save(model.state_dict(), MODEL_OUT)
+            # Atomic save: save to tmp first, then rename. Prevents corruption!
+            tmp_path = MODEL_OUT + ".tmp_save"
+            torch.save(model.state_dict(), tmp_path)
+            if os.path.exists(MODEL_OUT):
+                try: os.remove(MODEL_OUT)
+                except: pass
+            os.rename(tmp_path, MODEL_OUT)
             print(f"  ✓ Best model updated → {MODEL_OUT}")
+
+        # AUTOMATED OVERNIGHT BACKUP: Force save a hard copy every 3 epochs
+        if epoch % 3 == 0:
+            backup_path = MODEL_OUT.replace(".pth", f"_epoch_{epoch}.pth")
+            torch.save(model.state_dict(), backup_path)
+            
+            # Automatically delete the preceding model (epoch - 3) to keep your storage clean
+            prev_epoch = epoch - 3
+            if prev_epoch > 0:
+                old_backup = MODEL_OUT.replace(".pth", f"_epoch_{prev_epoch}.pth")
+                if os.path.exists(old_backup):
+                    try: os.remove(old_backup)
+                    except: pass
+                    
+            print(f"  💾 BACKUP SAVED: {backup_path} (Preventing data loss if laptop sleeps)")
 
         if early_stopping.early_stop:
             print("Early stopping triggered. Training halted.")
